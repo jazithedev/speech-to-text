@@ -692,7 +692,9 @@ def main() -> int:
     if cmd == "mic":
         return pick_microphone(sys.argv[2:])
     if cmd == "daemon":
-        logging.basicConfig(filename=LOG_PATH, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        from logging.handlers import RotatingFileHandler
+        handler = RotatingFileHandler(LOG_PATH, maxBytes=1_000_000, backupCount=2)
+        logging.basicConfig(handlers=[handler], level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.connect(str(SOCKET_PATH))
