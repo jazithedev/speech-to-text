@@ -18,12 +18,18 @@ Push-to-talk dictation for Linux (X11). Press a shortcut, speak, press it again:
 ## Install
 
 ```bash
-git clone https://github.com/jazithedev/speech-to-text.git
-cd speech-to-text
-./install.sh
+git clone https://github.com/jazithedev/speech-to-text.git ~/speech-to-text && ~/speech-to-text/install.sh
 ```
 
 The installer creates `venv/`, downloads the models (about 2 GB), starts the service at login and, on XFCE, binds the shortcuts.
+
+It records from the system default microphone. If that is the wrong one, for example when you use a headset, pick yours:
+
+```bash
+~/speech-to-text/dictation mic
+```
+
+The window shows which microphone it is recording from.
 
 ## Use
 
@@ -31,8 +37,8 @@ The installer creates `venv/`, downloads the models (about 2 GB), starts the ser
 |---|---|
 | Start, then finish and paste | `Ctrl+Alt+Space` |
 | Cancel the recording | `Ctrl+Shift+Alt+Space` |
-| Pick the microphone | `./dictation mic` |
-| Use the system default microphone | `./dictation mic default` |
+| Pick the microphone | `~/speech-to-text/dictation mic` |
+| Use the system default microphone | `~/speech-to-text/dictation mic default` |
 
 The models load on the first press, which takes about 7 seconds, and unload after 10 idle minutes. Recording starts at once, so no words are lost. If Claude fails or takes over 10 seconds, the raw text is pasted.
 
