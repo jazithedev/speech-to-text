@@ -33,7 +33,6 @@ METER_BARS = 48
 METER_CHUNK_BYTES = 1280
 METER_VOICE = 0.45
 SILENCE_WARN_S = 5
-PASTE_RETURN_MS = 300
 IDLE_UNLOAD_S = int(os.environ.get("DICTATION_IDLE_UNLOAD_S", "600"))
 PREVIEW_EVERY_S = 0.15
 PREVIEW_MIN_S = 0.4
@@ -632,8 +631,6 @@ class Daemon:
                 self._press("Control_L", "Shift_L", "v")
             else:
                 self._press("Control_L", "v")
-            if switch:
-                self.GLib.timeout_add(PASTE_RETURN_MS, self._activate, current)
             self.GLib.timeout_add(900, restore)
             return False
 
