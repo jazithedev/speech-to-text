@@ -33,6 +33,7 @@ METER_BARS = 48
 METER_CHUNK_BYTES = 1280
 METER_VOICE = 0.45
 SILENCE_WARN_S = 5
+PASTE_RETURN_MS = 300
 IDLE_UNLOAD_S = int(os.environ.get("DICTATION_IDLE_UNLOAD_S", "600"))
 PREVIEW_EVERY_S = 0.15
 PREVIEW_MIN_S = 0.4
@@ -415,6 +416,7 @@ class Daemon:
     def start(self):
         self.session += 1
         self.monitor = self._active_monitor()
+        self.target_window = self._active_window_id()
         with self.audio_lock:
             self.audio = bytearray()
         self.levels = collections.deque([0.0] * METER_BARS, maxlen=METER_BARS)
@@ -568,15 +570,40 @@ class Daemon:
             return
         self.GLib.idle_add(self._paste, final)
 
-    def _active_window_class(self) -> str:
+    def _active_window_id(self) -> int | None:
         d = self.xdisplay
         try:
             atom = d.intern_atom("_NET_ACTIVE_WINDOW")
             wid = d.screen().root.get_full_property(atom, self.X.AnyPropertyType).value[0]
-            wm_class = d.create_resource_object("window", wid).get_wm_class() or ()
+            return int(wid) or None
+        except Exception:
+            return None
+
+    def _window_exists(self, wid: int) -> bool:
+        try:
+            self.xdisplay.create_resource_object("window", wid).get_geometry()
+            return True
+        except Exception:
+            return False
+
+    def _window_class(self, wid: int | None) -> str:
+        try:
+            wm_class = self.xdisplay.create_resource_object("window", wid).get_wm_class() or ()
             return " ".join(wm_class).lower()
         except Exception:
             return ""
+
+    def _activate(self, wid: int):
+        from Xlib.protocol import event
+        d = self.xdisplay
+        root = d.screen().root
+        msg = event.ClientMessage(
+            window=d.create_resource_object("window", wid),
+            client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+            data=(32, [2, self.X.CurrentTime, 0, 0, 0]),
+        )
+        root.send_event(msg, event_mask=self.X.SubstructureRedirectMask | self.X.SubstructureNotifyMask)
+        d.flush()
 
     def _press(self, *keysyms: str):
         d = self.xdisplay
@@ -593,14 +620,21 @@ class Daemon:
         clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         old = clip.wait_for_text()
         clip.set_text(text, -1)
-        wm_class = self._active_window_class()
-        is_terminal = any(t in wm_class.split() for t in TERMINAL_CLASSES)
+        current = self._active_window_id()
+        target = self.target_window or current
+        if target and not self._window_exists(target):
+            self._paste_failed("The original window was closed. The text is in the clipboard.")
+            return False
+        switch = bool(target and current and target != current)
 
         def do_paste():
-            if is_terminal:
+            if any(t in self._window_class(target).split() for t in TERMINAL_CLASSES):
                 self._press("Control_L", "Shift_L", "v")
             else:
                 self._press("Control_L", "v")
+            if switch:
+                self.GLib.timeout_add(PASTE_RETURN_MS, self._activate, current)
+            self.GLib.timeout_add(900, restore)
             return False
 
         def restore():
@@ -609,9 +643,30 @@ class Daemon:
             self.state = "idle"
             return False
 
-        self.GLib.timeout_add(120, do_paste)
-        self.GLib.timeout_add(900, restore)
+        if not switch:
+            self.GLib.timeout_add(120, do_paste)
+            return False
+
+        self._activate(target)
+        tries = {"left": 20}
+
+        def wait_for_focus():
+            if self._active_window_id() == target:
+                self.GLib.timeout_add(80, do_paste)
+                return False
+            tries["left"] -= 1
+            if tries["left"] == 0:
+                self._paste_failed("Could not switch back to the original window. The text is in the clipboard.")
+                return False
+            return True
+
+        self.GLib.timeout_add(50, wait_for_focus)
         return False
+
+    def _paste_failed(self, message: str):
+        log.warning("paste skipped: %s", message)
+        subprocess.run(["notify-send", "Dictation", message], check=False)
+        self.state = "idle"
 
     def serve(self):
         if SOCKET_PATH.exists():

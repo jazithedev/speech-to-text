@@ -42,6 +42,8 @@ The window shows which microphone it is recording from.
 
 The models load on the first press, which takes about 7 seconds, and unload after 10 idle minutes. Recording starts at once, so no words are lost. If Claude fails or takes over 10 seconds, the raw text is pasted.
 
+The text goes into the window that was active when you started recording, even if you moved to another window since. Focus then returns to where you were. If that window was closed, the text stays in the clipboard.
+
 Add your own terms to `vocabulary.txt`, one per line, so Whisper spells them right.
 
 ## Settings
