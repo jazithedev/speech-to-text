@@ -2,6 +2,8 @@
 
 Push-to-talk dictation for Linux (X11). Press a shortcut, speak, press it again: the text is pasted into the window you are working in.
 
+![The recording window over a text editor, with a sound level bar, the microphone name and the live text](docs/recording-window.png)
+
 - Speech becomes text on your own GPU with [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Audio never leaves the machine.
 - Claude Haiku fixes grammar, spelling and filler words through the Claude Code CLI, so it runs on your Claude subscription. Only text is sent. It never translates, so mixed-language text stays mixed.
 - A small window shows a sound level bar and the live text while you speak.
