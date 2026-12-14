@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+SP="$("$DIR/venv/bin/python" -c 'import site;print(site.getsitepackages()[0])')"
+export LD_LIBRARY_PATH="$SP/nvidia/cudnn/lib:$SP/nvidia/cublas/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export HF_HUB_OFFLINE=1
+export PATH="$HOME/.local/bin:$PATH"
+exec "$DIR/venv/bin/python" "$DIR/dictation.py" "$@"

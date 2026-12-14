@@ -1,0 +1,6 @@
+# One term per line. Whisper is nudged to spell these correctly.
+pull request
+deploy
+staging
+GitHub
+Claude

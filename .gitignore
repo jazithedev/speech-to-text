@@ -1,0 +1,6 @@
+venv/
+.venv/
+__pycache__/
+*.log
+config.json
+vocabulary.txt
