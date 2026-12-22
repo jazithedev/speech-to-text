@@ -5,6 +5,7 @@ Usage:
   dictation.py daemon   run the background service (model stays loaded)
   dictation.py toggle   start recording, or stop and paste
   dictation.py cancel   stop recording and discard it
+  dictation.py again    paste the last dictation again
   dictation.py mic      pick the microphone (also: mic <number>, mic default)
 """
 import collections
@@ -21,6 +22,7 @@ from pathlib import Path
 
 HOME_DIR = Path(__file__).resolve().parent
 SOCKET_PATH = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "dictation.sock"
+LAST_TEXT_PATH = SOCKET_PATH.with_name("dictation-last.txt")
 LOG_PATH = HOME_DIR / "dictation.log"
 CONFIG_PATH = HOME_DIR / "config.json"
 VOCABULARY_PATH = HOME_DIR / "vocabulary.txt"
@@ -71,6 +73,26 @@ def load_config() -> dict:
 
 def save_config(config: dict) -> None:
     CONFIG_PATH.write_text(json.dumps(config, indent=2) + "\n")
+
+
+def save_last_text(text: str) -> None:
+    """Keep the last dictation in the runtime folder, which the system empties at logout or shutdown."""
+    tmp = LAST_TEXT_PATH.with_suffix(".tmp")
+    try:
+        tmp.unlink(missing_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        tmp.replace(LAST_TEXT_PATH)
+    except OSError as e:
+        log.error("could not save the last dictation: %s", e)
+
+
+def load_last_text() -> str:
+    try:
+        return LAST_TEXT_PATH.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 
 def list_microphones() -> list[tuple[str, str]]:
@@ -410,6 +432,11 @@ class Daemon:
         if cmd == "cancel":
             self.GLib.idle_add(self.cancel)
             return "cancelled"
+        if cmd == "again":
+            if self.state != "idle":
+                return "busy"
+            self.GLib.idle_add(self.paste_again)
+            return "pasting"
         return "unknown command"
 
     def start(self):
@@ -541,6 +568,31 @@ class Daemon:
         threading.Thread(target=self._finish, args=(self.session,), daemon=True).start()
         return False
 
+    def paste_again(self):
+        if self.state != "idle":
+            return False
+        text = load_last_text()
+        if not text:
+            subprocess.run(["notify-send", "Dictation", "There is no dictation to paste yet."], check=False)
+            return False
+        self.state = "processing"
+        self.target_window = None
+        tries = {"left": 100}
+
+        def wait_for_release():
+            # The shortcut's own Ctrl+Alt would mix with the Ctrl+V sent by _paste.
+            if not any(self.xdisplay.query_keymap()):
+                self._paste(text)
+                return False
+            tries["left"] -= 1
+            if tries["left"] == 0:
+                self._paste_failed("Release all keys, then try again.")
+                return False
+            return True
+
+        self.GLib.timeout_add(30, wait_for_release)
+        return False
+
     def _finish(self, session: int):
         t0 = time.time()
         samples = self._samples()
@@ -558,6 +610,7 @@ class Daemon:
             self.state = "idle"
             self.GLib.idle_add(self._hide)
             return
+        save_last_text(raw)
         final = raw
         if CLAUDE_ENABLED:
             self.GLib.idle_add(self._show, "Fixing grammar with Claude…", raw)
@@ -567,6 +620,7 @@ class Daemon:
                  len(samples) / SAMPLE_RATE, t1 - t0, t2 - t1, final is not raw)
         if self.session != session:
             return
+        save_last_text(final)
         self.GLib.idle_add(self._paste, final)
 
     def _active_window_id(self) -> int | None:
@@ -618,15 +672,16 @@ class Daemon:
         self._hide()
         clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         old = clip.wait_for_text()
-        clip.set_text(text, -1)
         current = self._active_window_id()
         target = self.target_window or current
         if target and not self._window_exists(target):
-            self._paste_failed("The original window was closed. The text is in the clipboard.")
+            self._paste_failed("The original window was closed. Press Ctrl+Alt+V to paste the text.")
             return False
         switch = bool(target and current and target != current)
 
         def do_paste():
+            clip.set_text(text, -1)
+            Gdk.Display.get_default().sync()
             if any(t in self._window_class(target).split() for t in TERMINAL_CLASSES):
                 self._press("Control_L", "Shift_L", "v")
             else:
@@ -653,7 +708,7 @@ class Daemon:
                 return False
             tries["left"] -= 1
             if tries["left"] == 0:
-                self._paste_failed("Could not switch back to the original window. The text is in the clipboard.")
+                self._paste_failed("Could not switch back to the original window. Press Ctrl+Alt+V to paste the text.")
                 return False
             return True
 
@@ -692,7 +747,7 @@ class Daemon:
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "toggle"
-    if cmd in ("toggle", "cancel"):
+    if cmd in ("toggle", "cancel", "again"):
         return send_command(cmd)
     if cmd == "mic":
         return pick_microphone(sys.argv[2:])

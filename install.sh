@@ -54,8 +54,9 @@ if command -v xfconf-query >/dev/null; then
   }
   bind "<Primary><Alt>space" toggle
   bind "<Primary><Shift><Alt>space" cancel
+  bind "<Primary><Alt>v" again
 else
-  echo "Not XFCE: bind '$DIR/dictation toggle' and '$DIR/dictation cancel' to shortcuts in your desktop settings."
+  echo "Not XFCE: bind '$DIR/dictation toggle', '$DIR/dictation cancel' and '$DIR/dictation again' to shortcuts in your desktop settings."
 fi
 
 "$DIR/dictation" daemon >/dev/null 2>&1 &
