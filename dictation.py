@@ -676,9 +676,14 @@ class Daemon:
         def loop():
             while True:
                 conn, _ = srv.accept()
-                with conn:
-                    cmd = conn.recv(64).decode().strip()
-                    conn.sendall(self.handle(cmd).encode())
+                try:
+                    with conn:
+                        conn.settimeout(2)
+                        cmd = conn.recv(64).decode().strip()
+                        if cmd:
+                            conn.sendall(self.handle(cmd).encode())
+                except (OSError, UnicodeDecodeError) as e:
+                    log.warning("client connection failed: %s", type(e).__name__)
 
         threading.Thread(target=loop, daemon=True).start()
         log.info("listening on %s", SOCKET_PATH)
